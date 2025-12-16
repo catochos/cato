@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>O Sequestro - Com Retratos</title>
+    <style>
+        body {
+            background-color: #050505;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Courier New', monospace;
+            color: white;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #game-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 0 50px rgba(0,0,0,0.9);
+            border: 4px solid #333;
+            border-radius: 4px;
+            background-color: #1a100c;
+            width: 95vw;
+            max-width: 600px;
+        }
+
+        canvas {
+            display: block;
+            background-color: #1a100c;
+            width: 100%;
+            height: auto;
+        }
+
+        #dialogue-box {
+            position: relative;
+            width: 100%;
+            height: 130px;
+            background: #0a0a0a;
+            border-top: 4px solid #333;
+            padding: 15px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+            user-select: none;
+            z-index: 10;
+            /* Importante para a imagem sair da caixa */
+            overflow: visible; 
+        }
+
+        /* ESTILO DO RETRATO (PORTRAIT) */
+        #portrait-img {
+            position: absolute;
+            bottom: 100%; /* Fica exatamente em cima da caixa */
+            left: 20px;
+            width: 80px;  /* Tamanho do retrato */
+            height: 80px;
+            object-fit: cover;
+            border: 2px solid #333;
+            background-color: #111;
+            image-rendering: pixelated; /* Mantém o estilo pixel art */
+            display: none; /* Escondido por padrão */
+            z-index: 5;
+        }
+
+        /* TELA PRETA (UNDERTALE STYLE) */
+        #black-screen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: black;
+            z-index: 100;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        #black-text {
+            color: white;
+            font-family: 'Courier New', monospace;
+            font-size: 24px;
+            font-weight: bold;
+            text-align: center;
+            padding: 20px;
+            max-width: 80%;
+            line-height: 1.5;
+        }
+
+        #black-arrow {
+            color: yellow;
+            font-size: 30px;
+            margin-top: 20px;
+            animation: blink 1s infinite;
+            display: none;
+        }
+
+        @keyframes blink { 50% { opacity: 0; } }
+
+        .name-tag { 
+            font-weight: bold; font-size: 14px; 
+            text-transform: uppercase; margin-bottom: 8px;
+            display: block; color: #bdc3c7;
+            margin-left: 0px; /* Ajuste se o retrato cobrir o nome, mas como está acima, ok */
+        }
+
+        #d-text { font-size: 13px; line-height: 1.4; color: #ddd; }
+
+        #next-arrow { 
+            position: absolute; bottom: 10px; right: 15px;
+            color: gold; animation: bounce 0.8s infinite; font-size: 20px;
+        }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+
+        #controls-area {
+            margin-top: 15px;
+            width: 100%; display: flex; justify-content: center;
+            opacity: 0; pointer-events: none; transition: opacity 1s;
+        }
+        
+        .dpad { display: grid; grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(2, 50px); gap: 5px; }
+        .btn {
+            background: rgba(255,255,255,0.1); border: 1px solid #777;
+            border-radius: 8px; color: white; display: flex;
+            justify-content: center; align-items: center; font-size: 20px;
+            cursor: pointer; backdrop-filter: blur(2px);
+        }
+        .btn:active { background: rgba(255,255,255,0.3); transform: scale(0.95); }
+        #btn-up { grid-column: 2; grid-row: 1; }
+        #btn-left { grid-column: 1; grid-row: 2; }
+        #btn-down { grid-column: 2; grid-row: 2; }
+        #btn-right { grid-column: 3; grid-row: 2; }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <canvas id="gameCanvas" width="480" height="480"></canvas>
+        
+        <div id="dialogue-box" onclick="advanceDialogue()">
+            <img id="portrait-img" src="" alt="Personagem">
+            
+            <span class="name-tag" id="d-name">Carregando...</span>
+            <span id="d-text">Toque para iniciar (Ativar Som)</span>
+            <div id="next-arrow">▼</div>
+        </div>
+
+        <div id="black-screen" onclick="advanceBlackScreen(event)">
+            <div id="black-text"></div>
+            <div id="black-arrow">▼</div>
+        </div>
+    </div>
+
+    <div id="controls-area">
+        <div class="dpad">
+            <div class="btn" id="btn-up">▲</div>
+            <div class="btn" id="btn-left">◀</div>
+            <div class="btn" id="btn-down">▼</div>
+            <div class="btn" id="btn-right">▶</div>
+        </div>
+    </div>
+
+<script>
+const bgImage = new Image();
+bgImage.src = 'imagens/fundo.jpg'; 
+
+// --- CONFIGURAÇÃO DAS IMAGENS ---
+const portraits = {
+    "Pai": { happy: "imagens/pai_feliz.png", sad: "imagens/pai_triste.png" },
+    "Mãe": { happy: "imagens/mae_feliz.png", sad: "imagens/mae_triste.png" },
+    "Filho": { happy: "imagens/filho_feliz.png", sad: "imagens/filho_triste.png" },
+    "Homem 1": { happy: "imagens/homem_feliz.png", sad: "imagens/homem_triste.png" }, // Use triste para bravo/sério
+    "Homem 2": { happy: "imagens/homem_feliz.png", sad: "imagens/homem_triste.png" }
+};
+
+class AudioController {
+    constructor() {
+        this.ctx = null;
+        this.tenseNodes = [];
+        this.happyInterval = null;
+        this.happyNodes = [];
+        this.initialized = false;
+        this.isPlayingHappy = false;
+    }
+
+    init() {
+        if (!this.initialized) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+            this.initialized = true;
+            if(this.ctx.state === 'suspended') this.ctx.resume();
+        }
+    }
+
+    playHappyMusic() {
+        if(!this.ctx || this.isPlayingHappy) return;
+        this.isPlayingHappy = true;
+        const melody = [
+            {f: 261.63, d: 0.2}, {f: 329.63, d: 0.2}, {f: 392.00, d: 0.2}, {f: 523.25, d: 0.4},
+            {f: 392.00, d: 0.2}, {f: 329.63, d: 0.2},
+            {f: 293.66, d: 0.2}, {f: 349.23, d: 0.2}, {f: 440.00, d: 0.2}, {f: 587.33, d: 0.4},
+            {f: 440.00, d: 0.2}, {f: 349.23, d: 0.2},
+            {f: 392.00, d: 0.2}, {f: 493.88, d: 0.2}, {f: 587.33, d: 0.2}, {f: 783.99, d: 0.4},
+            {f: 587.33, d: 0.2}, {f: 493.88, d: 0.2},
+            {f: 659.25, d: 0.2}, {f: 523.25, d: 0.2}, {f: 392.00, d: 0.2}, {f: 329.63, d: 0.4},
+            {f: 261.63, d: 0.8}
+        ];
+        let noteIndex = 0;
+        const playNextNote = () => {
+            if(!this.isPlayingHappy) return;
+            const note = melody[noteIndex];
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'square'; 
+            osc.frequency.value = note.f;
+            gain.gain.setValueAtTime(0.05, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + note.d);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + note.d);
+            this.happyNodes.push(osc); 
+            this.happyInterval = setTimeout(playNextNote, note.d * 1000);
+            noteIndex = (noteIndex + 1) % melody.length;
+        };
+        playNextNote();
+    }
+
+    stopHappyMusic() {
+        this.isPlayingHappy = false;
+        clearTimeout(this.happyInterval);
+        this.happyNodes.forEach(node => { try { node.stop(); } catch(e) {} });
+        this.happyNodes = [];
+    }
+
+    startTenseMusic() {
+        if(!this.ctx || this.tenseNodes.length > 0) return;
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc1.frequency.value = 55; osc2.frequency.value = 58; 
+        osc1.type = 'sawtooth'; osc2.type = 'sine';
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass'; filter.frequency.value = 400;
+        osc1.connect(filter); osc2.connect(filter);
+        filter.connect(gain); gain.connect(this.ctx.destination);
+        gain.gain.setValueAtTime(0, this.ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 2);
+        osc1.start(); osc2.start();
+        this.tenseNodes = [osc1, osc2, gain];
+    }
+
+    stopTenseMusic() {
+        if(this.tenseNodes.length > 0) {
+            const gain = this.tenseNodes[2];
+            gain.gain.setValueAtTime(gain.gain.value, this.ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 1); 
+            setTimeout(() => {
+                this.tenseNodes[0].stop();
+                this.tenseNodes[1].stop();
+                this.tenseNodes = [];
+            }, 1000);
+        }
+    }
+
+    playSFX(type) {
+        if(!this.initialized) return;
+        if(this.ctx.state === 'suspended') this.ctx.resume();
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.connect(gain); gain.connect(this.ctx.destination);
+
+        switch(type) {
+            case 'text':
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(800, t);
+                gain.gain.setValueAtTime(0.03, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+                osc.start(t); osc.stop(t + 0.05);
+                break;
+            case 'step':
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(100, t);
+                gain.gain.setValueAtTime(0.1, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+                osc.start(t); osc.stop(t + 0.1);
+                break;
+            case 'crash':
+                const bufferSize = this.ctx.sampleRate * 0.5;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer; noise.connect(gain);
+                gain.gain.setValueAtTime(0.8, t);
+                gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+                noise.start(t);
+                const bass = this.ctx.createOscillator();
+                bass.type = 'sawtooth';
+                bass.frequency.setValueAtTime(50, t);
+                bass.frequency.exponentialRampToValueAtTime(10, t + 0.5);
+                const bassGain = this.ctx.createGain();
+                bassGain.gain.setValueAtTime(0.5, t);
+                bassGain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+                bass.connect(bassGain); bassGain.connect(this.ctx.destination);
+                bass.start(t); bass.stop(t + 0.5);
+                break;
+        }
+    }
+}
+
+window.onload = function() { 
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const dBox = document.getElementById('dialogue-box');
+    const dName = document.getElementById('d-name');
+    const dText = document.getElementById('d-text');
+    const controlsArea = document.getElementById('controls-area');
+    
+    // Imagem do Retrato
+    const portraitImg = document.getElementById('portrait-img');
+    
+    const blackScreen = document.getElementById('black-screen');
+    const blackText = document.getElementById('black-text');
+    const blackArrow = document.getElementById('black-arrow');
+
+    const audio = new AudioController();
+
+    const TILE = 30; 
+    const COLS = 16;
+    const ROWS = 16;
+    
+    let frameCount = 0;
+    let cameraShake = 0;
+    
+    const blackScripts = [
+        "Não.", "Não...", "NÃO.", "Pare.", "Não continue assim.",
+        "Essa não é a verdadeira história.", "Você sente isso, não sente?",
+        "Algo está errado.", "As palavras falham.", "Os fatos não se encaixam.",
+        "Não é descuido.", "É proteção.", "Cato era apenas uma criança.",
+        "E crianças não suportam certas verdades.", "O que aconteceu com ele foi demais.",
+        "Não triste.", "Não violento.", "Não injusto.", "Tudo isso junto.",
+        "Ao mesmo tempo.", "Foi nesse instante que o dom despertou.",
+        "Sem controle.", "Sem consciência.", "Sem escolha.",
+        "A mente dele quebrou para sobreviver.", "As memórias reais foram trancadas.",
+        "Enterradas fundo demais.", "Onde a dor não alcança.", "Onde a consciência não entra.",
+        "No lugar delas, restaram mentiras gentis.", "Histórias aceitáveis.",
+        "Versões seguras da verdade.", "Não para enganar você.", "Mas para salvar ele.",
+        "O silêncio tomou o lugar do trauma.", "O vazio fingiu ser normalidade.",
+        "E agora você está aqui.", "Lendo isso.", "Questionando.", "Desconfiando.",
+        "Sabendo que algo não fecha.", "Então eu pergunto.",
+        "Você quer a verdadeira história?", "Quer ver o que foi escondido?",
+        "Quer tocar o que foi selado?", "Se sim...", "Não avance como leitor.",
+        "Entre.", "Entre na MENTE."
+    ];
+    let blackIndex = 0;
+    let isTyping = false;
+    let typingTimer = null;
+
+    const interactions = {
+        "12,1": "A comida no fogão... ainda está saindo fumaça.",
+        "13,1": "O cheiro do jantar que nunca terminamos...",
+        "14,2": "A louça está limpa. Ela sempre deixava tudo organizado.",
+        "5,7": "Meu prato... esfriando.",
+        "5,8": "O lugar dela. Ela nem teve tempo de sentar direito.",
+        "6,8": "A cadeira dele... VAZIA. Meu Deus, por que?",
+        "1,2": "O fogo está apagando... a casa está ficando fria.",
+        "2,2": "A lenha queimando... o único som que restou.",
+        "5,5": "Parecia tudo tão seguro.",
+        "12,12": "A cama dele... intocada. Ele deveria estar dormindo aqui hoje.",
+        "11,11": "O quarto de hóspedes. Vazio.",
+        "5,11": "O banheiro...",
+        "7,14": "A porta arrombada... a madeira estilhaçada no chão.",
+        "8,14": "Eles o levaram por aqui... para a escuridão lá fora.",
+        "7,15": "Preciso ir atrás deles... mas para onde?"
+    };
+
+    const map = [
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], 
+        [1,1,1,1,1,0,0,0,0,1,1,1,1,1,1,1], 
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], 
+        [1,0,1,1,0,0,0,0,0,1,1,1,1,1,1,1], 
+        [1,0,0,0,0,0,0,0,0,1,0,0,0,0,1,1], 
+        [1,1,0,0,0,0,0,0,0,1,0,0,0,0,1,1], 
+        [1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1], 
+        [1,0,0,0,1,1,1,0,0,1,1,1,1,1,0,1], 
+        [1,0,0,0,1,1,1,0,0,1,0,0,0,0,0,1], 
+        [1,0,0,0,0,0,0,0,0,1,1,1,1,0,0,1], 
+        [1,1,0,1,1,1,0,0,0,1,1,0,1,1,1,1], 
+        [1,0,0,0,0,1,0,0,0,1,0,0,0,0,0,1], 
+        [1,0,0,0,0,1,0,0,0,0,0,0,1,1,1,1], 
+        [1,1,0,0,0,1,0,0,0,1,0,0,1,1,1,1], 
+        [1,1,1,1,1,1,1,8,1,1,1,1,1,1,1,1], 
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]  
+    ];
+
+    class Entity {
+        constructor(x, y, color, name) {
+            this.gridX = x; this.gridY = y;
+            this.x = x * TILE; this.y = y * TILE;
+            this.color = color; this.name = name;
+            this.visible = true; this.shaking = false; this.direction = 1; 
+        }
+
+        update() {
+            const targetX = this.gridX * TILE;
+            const targetY = this.gridY * TILE;
+            this.x += (targetX - this.x) * 0.15;
+            this.y += (targetY - this.y) * 0.15;
+            if(Math.abs(targetX - this.x) > 1) this.direction = targetX > this.x ? 1 : -1;
+        }
+
+        draw(ctx) {
+            if(!this.visible) return;
+            let drawX = this.x; let drawY = this.y;
+            if(this.shaking) { drawX += (Math.random() - 0.5) * 3; drawY += (Math.random() - 0.5) * 3; }
+            const breathing = Math.sin(frameCount * 0.1) * 2; 
+
+            ctx.save();
+            ctx.translate(drawX + TILE/2, drawY + TILE/2);
+            let baseScale = this.name === 'Filho' ? 0.7 : 1;
+            ctx.scale(this.direction * baseScale, baseScale);
+            
+            ctx.fillStyle = "rgba(0,0,0,0.3)";
+            let shadowOffset = (1 - baseScale) * TILE/2;
+            ctx.beginPath(); ctx.ellipse(0, TILE/2 - 4 - shadowOffset, 8, 3, 0, 0, Math.PI*2); ctx.fill();
+
+            ctx.fillStyle = this.color; ctx.fillRect(-8, -8 - breathing, 16, 16);
+            ctx.fillStyle = "#ffccaa"; ctx.fillRect(-6, -20 - breathing, 12, 12);
+            ctx.fillStyle = this.color; ctx.filter = "brightness(70%)"; 
+            ctx.fillRect(-7, -22 - breathing, 14, 5); ctx.filter = "none";
+
+            if(this.name === 'Mãe') {
+                ctx.fillStyle = "#ff0000"; 
+                ctx.fillRect(-2, -24 - breathing, 4, 3); ctx.fillRect(-5, -25 - breathing, 3, 3); ctx.fillRect(2, -25 - breathing, 3, 3);
+            }
+            if(this.name === 'Pai') {
+                ctx.fillStyle = "#222"; ctx.fillRect(-4, -14 - breathing, 8, 3);
+            }
+            if (Math.random() > 0.05) {
+                ctx.fillStyle = "black"; ctx.fillRect(2, -16 - breathing, 2, 3); ctx.fillRect(-4, -16 - breathing, 2, 3);
+            }
+            ctx.restore();
+        }
+    }
+
+    const father = new Entity(5, 6, '#3498db', 'Pai'); 
+    const mother = new Entity(3, 7, '#e74c3c', 'Mãe'); 
+    const son = new Entity(6, 8, '#f1c40f', 'Filho');  
+    
+    const badGuy1 = new Entity(7, 15, '#222', 'Invasor'); 
+    const badGuy2 = new Entity(8, 15, '#222', 'Invasor');
+    badGuy1.visible = false; badGuy2.visible = false;
+    
+    const entities = [father, mother, son, badGuy1, badGuy2];
+
+    // --- ROTEIRO COM EMOÇÕES ---
+    // emotion: 'happy' ou 'sad'
+    const scripts = {
+        0: [
+            { name: "Pai", text: "Olha pra isso… a mesa cheia, vocês dois aqui comigo…", emotion: "happy" },
+            { name: "Mãe", text: "É simples, né? Não precisa de mais nada.", emotion: "happy" },
+            { name: "Filho", text: "E comida boa! Essas orelhas de frango estão incríveis!", emotion: "happy" },
+            { name: "Pai", text: "Sabia que você ia gostar. Fiz do jeito que sua mãe ensinou.", emotion: "happy" },
+            { name: "Mãe", text: "Ele exagera, mas confesso que ficaram perfeitas.", emotion: "happy" },
+            { name: "Filho", text: "Eu podia comer isso todo dia.", emotion: "happy" },
+            { name: "Pai", text: "Espero que nunca falte comida nessa mesa.", emotion: "happy" },
+            { name: "Mãe", text: "Nem esse barulho de mastigação que você faz.", emotion: "happy" },
+            { name: "Filho", text: "Ei! É sinal de que tá gostoso!", emotion: "happy" },
+            { name: "Pai", text: "Sua mãe tem razão… mas eu gosto de ouvir.", emotion: "happy" },
+            { name: "Mãe", text: "Eu olho pra vocês dois e penso que não poderia ter pedido nada diferente.", emotion: "happy" },
+            { name: "Filho", text: "Eu também. Eu gosto quando a gente come junto.", emotion: "happy" },
+            { name: "Pai", text: "Promete que mesmo quando crescer vai voltar pra jantar com a gente?", emotion: "happy" },
+            { name: "Filho", text: "Prometo. Sempre.", emotion: "happy" },
+            { name: "Mãe", text: "Ouviu isso? Sempre.", emotion: "happy" },
+            { name: "Pai", text: "Isso vale mais que qualquer coisa.", action: "start_invasion", emotion: "happy" }
+        ],
+        1: [ 
+            { name: "Homem 1", text: "Boa noite.", emotion: "sad" },
+            { name: "Mãe", text: "Quem… quem são vocês?", action: "silence", emotion: "sad" },
+            { name: "Pai", text: "A porta estava trancada. Como entraram aqui?", emotion: "sad" },
+            { name: "Homem 2", text: "Não temos muito tempo.", emotion: "sad" },
+            { name: "Filho", text: "Pai…?", action: "panic_mode", emotion: "sad" },
+            { name: "Mãe", text: "Fiquem longe dele. Por favor.", emotion: "sad" },
+            { name: "Pai", text: "Vocês estão na casa errada. Saiam agora.", action: "dad_protect", emotion: "sad" },
+            { name: "Homem 1", text: "A criança vem conosco.", emotion: "sad" },
+            { name: "Mãe", text: "Não! Ele é nosso filho!", emotion: "sad" },
+            { name: "Filho", text: "Mãe, o que está acontecendo?", emotion: "sad" },
+            { name: "Pai", text: "Não toquem nele! Eu imploro!", emotion: "sad" },
+            { name: "Homem 2", text: "Vai ser mais fácil se ele cooperar.", emotion: "sad" },
+            { name: "Mãe", text: "Não, não, não… por favor…", emotion: "sad" },
+            { name: "Filho", text: "Pai, eu tô com medo.", emotion: "sad" },
+            { name: "Pai", text: "Vem pra cá, filho. Fica atrás de mim.", emotion: "sad" },
+            { name: "Homem 1", text: "Já chega.", action: "grab_kid_sequence", emotion: "sad" }
+        ],
+        2: [
+            { name: "Mãe", text: "Solta ele! SOLTA ELE!", emotion: "sad" },
+            { name: "Filho", text: "Mãe!", emotion: "sad" },
+            { name: "Pai", text: "Por favor… leva qualquer coisa… dinheiro, o que quiser…", emotion: "sad" },
+            { name: "Homem 2", text: "Não é isso que queremos.", emotion: "sad" },
+            { name: "Filho", text: "Eu amo vocês…", emotion: "sad" },
+            { name: "Mãe", text: "Não diz isso como despedida! Volta!", emotion: "sad" },
+            { name: "Pai", text: "Filho, olha pra mim… lembra do que eu disse… você é forte.", emotion: "sad" },
+            { name: "Filho", text: "Eu não quero ir...", emotion: "sad" },
+            { name: "Mãe", text: "Eu não vou deixar!", emotion: "sad" },
+            { name: "Homem 1", text: "É hora.", action: "drag_exit", emotion: "sad" }
+        ],
+        3: [
+            { name: "Filho", text: "Mãe! Pai! (Longe)", emotion: "sad" },
+            { name: "Pai", text: "Nós vamos te encontrar! Eu prometo!", emotion: "sad" },
+            { name: "Mãe", text: "Não solta minha mão! Não solta!", emotion: "sad" },
+            { name: "Filho", text: "Eu amo vocês...", emotion: "sad" },
+            { name: "Mãe", text: "Meu filho… meu bebê…", emotion: "sad" },
+            { name: "Pai", text: "Isso não pode estar acontecendo…", emotion: "sad" },
+            { name: "Mãe", text: "A comida ainda está quente…", emotion: "sad" },
+            { name: "Pai", text: "A cadeira dele… está vazia…", emotion: "sad" },
+            { name: "Mãe", text: "Ele disse que sempre voltaria…", emotion: "sad" },
+            { name: "Pai", text: "E ele vai. Ele tem que voltar.", emotion: "sad" },
+            { name: "Narrador", text: "Fim do Prólogo. Explore a casa..." }
+        ]
+    };
+
+    let currentScript = scripts[0];
+    let scriptIndex = 0;
+    let gameState = "DIALOGUE"; 
+    let firstInteraction = true;
+
+    function drawEnvironment(ctx) {
+        ctx.fillStyle = "#1a100c"; 
+        ctx.fillRect(0,0,canvas.width, canvas.height);
+
+        if (bgImage.complete && bgImage.naturalHeight !== 0) {
+            ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
+        } else {
+            ctx.fillStyle = "white"; ctx.font = "14px Courier New";
+            ctx.fillText("Carregando 'imagens/fundo.jpg'...", 20, 50);
+            for(let r=0; r<ROWS; r++){
+                for(let c=0; c<COLS; c++){
+                    if(map[r][c]===1) { 
+                        ctx.fillStyle='rgba(255,0,0,0.3)'; ctx.fillRect(c*TILE,r*TILE,TILE,TILE); 
+                    }
+                }
+            }
+        }
+    }
+
+    function drawLighting(ctx) {
+        const gradient = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 100, canvas.width/2, canvas.height/2, 400);
+        gradient.addColorStop(0, "rgba(0,0,0,0)"); gradient.addColorStop(1, "rgba(0,0,0,0.85)");
+        ctx.fillStyle = gradient; ctx.fillRect(0,0,canvas.width, canvas.height);
+
+        const centerX = 5.5 * TILE; const centerY = 7.5 * TILE;
+        const flicker = Math.random() * 0.1 + 0.9;
+        const light = ctx.createRadialGradient(centerX, centerY, 30 * flicker, centerX, centerY, 150 * flicker);
+        light.addColorStop(0, "rgba(255, 200, 100, 0.25)"); light.addColorStop(1, "rgba(0,0,0, 0)");
+        
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = light; ctx.fillRect(0,0,canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+    }
+
+    function gameLoop() {
+        frameCount++;
+        entities.forEach(e => e.update());
+
+        ctx.save(); 
+        if(cameraShake > 0) {
+            const dx = (Math.random() - 0.5) * cameraShake;
+            const dy = (Math.random() - 0.5) * cameraShake;
+            ctx.translate(dx, dy);
+            cameraShake *= 0.9;
+            if(cameraShake < 0.5) cameraShake = 0;
+        }
+
+        drawEnvironment(ctx);
+        entities.sort((a,b) => a.y - b.y);
+        entities.forEach(e => e.draw(ctx));
+        
+        ctx.restore();
+        drawLighting(ctx);
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    function updateDialogueUI() {
+        if(scriptIndex >= currentScript.length) return;
+        const line = currentScript[scriptIndex];
+        
+        dName.innerText = line.name; 
+        dText.innerText = line.text;
+        
+        // Cores dos nomes
+        if(line.name === "Pai") dName.style.color = "#3498db";
+        else if(line.name === "Mãe") dName.style.color = "#e74c3c";
+        else if(line.name === "Filho") dName.style.color = "#f1c40f";
+        else if(line.name.includes("Homem")) dName.style.color = "#aaa";
+        else if(line.name === "Pensamento") dName.style.color = "#95a5a6"; 
+        else dName.style.color = "#2ecc71"; 
+
+        // Lógica da Imagem (Portrait)
+        const charData = portraits[line.name];
+        if (charData && line.emotion) {
+            portraitImg.src = charData[line.emotion];
+            portraitImg.style.display = "block";
+        } else {
+            portraitImg.style.display = "none";
+        }
+
+        if(line.action) handleAction(line.action);
+    }
+
+    window.advanceDialogue = function() {
+        if(gameState === "BLACK_SCREEN") return; 
+
+        if(firstInteraction) {
+            audio.init();
+            audio.playHappyMusic();
+            firstInteraction = false;
+        }
+        
+        audio.playSFX('text');
+
+        if(gameState !== "DIALOGUE") return;
+        scriptIndex++;
+        if(scriptIndex >= currentScript.length) handleSceneTransition();
+        else updateDialogueUI();
+    };
+
+    function handleAction(act) {
+        if(act === "start_invasion") {
+             audio.stopHappyMusic();
+             audio.playSFX('crash');
+             audio.startTenseMusic();
+             map[14][7] = 0; badGuy1.visible = true; badGuy2.visible = true; cameraShake = 20;
+        }
+        if(act === "panic_mode") { mother.shaking = true; son.shaking = true; }
+        if(act === "dad_protect") { father.gridX = 6; father.gridY = 7; father.direction = 1; } 
+    }
+
+    function handleSceneTransition() {
+        if(currentScript === scripts[0]) startInvasionCutscene();
+        else if(currentScript === scripts[1]) startGrabCutscene();
+        else if(currentScript === scripts[2]) startDragCutscene();
+        else if(currentScript === scripts[3]) {
+            // FIM DO PRÓLOGO
+            gameState = "GAMEPLAY"; 
+            dBox.style.display = 'flex'; 
+            portraitImg.style.display = "none"; // Esconde retrato no gameplay
+            dName.innerText = "Objetivo";
+            dText.innerText = "Explore a casa... sinta o vazio deixado.";
+            controlsArea.style.opacity = 1; 
+            controlsArea.style.pointerEvents = 'auto';
+            document.getElementById('next-arrow').style.display = 'none';
+
+            // Tempo para tela preta
+            setTimeout(startBlackScreenSequence, 5000); // segundos multioplicados por mil
+        }
+    }
+
+    function startBlackScreenSequence() {
+        gameState = "BLACK_SCREEN";
+        audio.stopTenseMusic(); 
+        blackScreen.style.display = 'flex';
+        dBox.style.display = 'none';
+        controlsArea.style.opacity = 0;
+        typeWriterEffect(blackScripts[0]);
+    }
+
+    function typeWriterEffect(text) {
+        blackText.innerHTML = "";
+        blackArrow.style.display = "none";
+        isTyping = true;
+        let i = 0;
+        
+        clearInterval(typingTimer);
+        typingTimer = setInterval(() => {
+            blackText.innerHTML += text.charAt(i);
+            audio.playSFX('text'); 
+            i++;
+            if (i >= text.length) {
+                clearInterval(typingTimer);
+                isTyping = false;
+                blackArrow.style.display = "block"; 
+            }
+        }, 60); 
+    }
+
+    window.advanceBlackScreen = function(e) {
+        if (e && e.target.tagName === 'A') return;
+        if (blackText.innerHTML.includes("href")) return; 
+
+        if(isTyping) return; 
+
+        blackIndex++;
+        if(blackIndex < blackScripts.length) {
+            typeWriterEffect(blackScripts[blackIndex]);
+        } else {
+            blackText.innerHTML = "<a href='finalverdadeiro.html' style='color: #ff3333; text-decoration: underline; cursor: pointer;'>DESFRATURAR MENTE</a>";
+            blackArrow.style.display = "none";
+        }
+    };
+
+    // --- CUTSCENES ---
+    function startInvasionCutscene() {
+        gameState = "CUTSCENE"; dBox.style.display = "none";
+        let step = 0;
+        const timer = setInterval(() => {
+            step++;
+            if(step === 1) { badGuy1.gridY = 13; badGuy2.gridY = 13; }
+            if(step === 2) { badGuy1.gridY = 10; badGuy2.gridY = 10; }
+            if(step === 4) {
+                clearInterval(timer); gameState = "DIALOGUE"; dBox.style.display = "flex";
+                currentScript = scripts[1]; scriptIndex = 0; updateDialogueUI();
+            }
+        }, 500);
+    }
+
+    function startGrabCutscene() {
+        gameState = "CUTSCENE"; dBox.style.display = "none";
+        let step = 0;
+        const timer = setInterval(() => {
+            step++;
+            if(step === 1) { badGuy1.gridX = 6; badGuy1.gridY = 9; badGuy2.gridX = 7; badGuy2.gridY = 9; }
+            if(step === 2) { badGuy1.gridX = 6; badGuy1.gridY = 8; badGuy2.gridX = 7; badGuy2.gridY = 8; }
+            if(step === 3) {
+                clearInterval(timer); gameState = "DIALOGUE"; dBox.style.display = "flex";
+                currentScript = scripts[2]; scriptIndex = 0; updateDialogueUI();
+            }
+        }, 400);
+    }
+
+    function startDragCutscene() {
+        gameState = "CUTSCENE"; dBox.style.display = "none";
+        let step = 0;
+        const timer = setInterval(() => {
+            step++;
+            if(step < 8) {
+                badGuy2.gridY++; son.gridX = badGuy2.gridX; son.gridY = badGuy2.gridY; badGuy1.gridY++;
+            }
+            if(step === 9) {
+                clearInterval(timer); son.visible = false; badGuy1.visible = false; badGuy2.visible = false; cameraShake = 10;
+                setTimeout(() => {
+                    gameState = "DIALOGUE"; dBox.style.display = "flex";
+                    currentScript = scripts[3]; scriptIndex = 0; updateDialogueUI();
+                }, 1000);
+            }
+        }, 300);
+    }
+
+    function movePlayer(dx, dy) {
+        if(gameState !== "GAMEPLAY") return;
+
+        const nx = father.gridX + dx;
+        const ny = father.gridY + dy;
+
+        audio.playSFX('step');
+
+        if(nx>=0 && nx<COLS && ny>=0 && ny<ROWS) {
+            const targetKey = `${nx},${ny}`;
+            
+            // Lógica de interação: Se houver um pensamento E NÃO for parede, ou for parede e tentar entrar
+            if(interactions[targetKey]) {
+                dName.innerText = "Pensamento";
+                dName.style.color = "#95a5a6";
+                dText.innerText = interactions[targetKey];
+                portraitImg.style.display = "none"; // Garante que some ao pensar
+                audio.playSFX('text'); 
+            } 
+            
+            if (map[ny][nx] === 0) {
+                father.gridX = nx; father.gridY = ny;
+                
+                const currentKey = `${nx},${ny}`;
+                if(interactions[currentKey]) {
+                    dName.innerText = "Pensamento";
+                    dName.style.color = "#95a5a6";
+                    dText.innerText = interactions[currentKey];
+                    portraitImg.style.display = "none";
+                    audio.playSFX('text');
+                }
+            }
+        }
+    }
+
+    const up = document.getElementById('btn-up'); const down = document.getElementById('btn-down');
+    const left = document.getElementById('btn-left'); const right = document.getElementById('btn-right');
+    const addTouch = (elem, fn) => {
+        elem.addEventListener('touchstart', (e)=>{e.preventDefault(); fn();}, {passive:false});
+        elem.addEventListener('mousedown', (e)=>{e.preventDefault(); fn();});
+    };
+    addTouch(up, ()=>movePlayer(0,-1)); addTouch(down, ()=>movePlayer(0,1));
+    addTouch(left, ()=>movePlayer(-1,0)); addTouch(right, ()=>movePlayer(1,0));
+
+    updateDialogueUI();
+    requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>

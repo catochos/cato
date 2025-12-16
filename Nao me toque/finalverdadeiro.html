@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Subconsciente</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; }
+        
+        /* Interface */
+        #ui-layer {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 800px;
+            text-align: center;
+            color: #fff;
+            pointer-events: none;
+            z-index: 2;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        #dialogue-container {
+            background: rgba(0, 0, 0, 0.85);
+            border: 2px solid #333;
+            padding: 25px;
+            min-height: 100px;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        #speaker-name {
+            font-size: 1.1rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        #dialogue-text {
+            font-size: 1.4rem;
+            line-height: 1.5;
+        }
+
+        .hint {
+            font-size: 0.8rem;
+            color: #777;
+            margin-top: 10px;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+
+        /* Cores dos personagens */
+        .speaker-pai { color: #d4a572; }
+        .speaker-mae { color: #d47272; }
+        .speaker-filho { color: #88ccff; }
+        .speaker-homem { color: #ff0000; text-shadow: 0 0 5px red; }
+
+        /* Telas */
+        #fade-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; opacity: 0; transition: opacity 3s; pointer-events: none; z-index: 10;
+        }
+
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            display: flex; align-items: center; justify-content: center;
+            color: white; flex-direction: column; z-index: 20; cursor: pointer; text-align: center;
+        }
+        
+        h1 { color: #a00; font-size: 3rem; margin-bottom: 10px; }
+    </style>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1>Subconsciente</h1>
+    </div>
+
+    <div id="fade-screen"></div>
+
+    <div id="ui-layer">
+        <div id="dialogue-container">
+            <div id="speaker-name"></div>
+            <div id="dialogue-text"></div>
+            <div class="hint">▼ Pressione ESPAÇO para continuar ▼</div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURAÇÃO DE ÁUDIO ---
+        // EDITE AQUI: Coloque os nomes dos seus arquivos .mp3
+        const audios = {
+            musicaFundo: 'Audi/Baby.mp3', // Música que toca o tempo todo (loop)
+            
+            // Efeitos sonoros pontuais
+            impacto: 'Audi/impact.mp3',       // Quando os homens aparecem
+            grito: 'Audi/grito.mp3',           // Quando começam a atacar
+            ambiente: 'Audi/chuva.mp3',           // Opcional
+        };
+
+// 1. Gerenciador de Música (BGM)
+        const bgm = new Audio(audios.musicaFundo);
+        bgm.loop = true; 
+        bgm.volume = 0.4; // Volume da música (0.0 a 1.0)
+
+        // 2. Gerenciador de Ambiente (Chuva) - NOVO
+        const sfxAmbiente = new Audio(audios.ambiente);
+        sfxAmbiente.loop = true;
+        sfxAmbiente.volume = 0.5;
+        
+        
+
+        function tocarSFX(nome) {
+            if(audios[nome]) {
+                const sfx = new Audio(audios[nome]);
+                sfx.volume = 1.0;
+                sfx.play().catch(e => console.log("Áudio não encontrado ou bloqueado: " + nome));
+            }
+        }
+
+        // --- DADOS DO DIÁLOGO (Com gatilhos de áudio) ---
+        const script = [
+            { s: "Pai", t: "Come devagar… a comida não vai fugir.", c: "speaker-pai" },
+            { s: "Filho", t: "Tá boa hoje… mesmo sem quase tempero.", c: "speaker-filho" },
+            { s: "Mãe", t: "O sabor não vem só da comida.", c: "speaker-mae" },
+            { s: "Filho", t: "Como assim?", c: "speaker-filho" },
+            { s: "Mãe", t: "Vem do que a gente oferece junto dela.", c: "speaker-mae" },
+            { s: "Pai", t: "Você lembra quando a crise começou?", c: "speaker-pai" },
+            { s: "Filho", t: "Eu lembro… a gente vendeu quase tudo.", c: "speaker-filho" },
+            { s: "Mãe", t: "As decoraçoes, depois todos os moveis", c: "speaker-mae" },
+            { s: "Filho", t: "Mas a gente ficou junto.", c: "speaker-filho" },
+            { s: "Pai", t: "Nem sempre isso é o suficiente.", c: "speaker-pai" },
+            { s: "Filho", t: "Pai… por que vocês estão falando assim?", c: "speaker-filho" },
+            { s: "Mãe", t: "Porque hoje é o dia de você entender.", c: "speaker-mae" },
+            { s: "Filho", t: "Entender o quê?", c: "speaker-filho" },
+            { s: "Pai", t: "Que tudo tem um preço.", c: "speaker-pai" },
+            { s: "Filho", t: "Eu não gosto disso…", c: "speaker-filho" },
+            { s: "Mãe", t: "Nós tentamos poupar você.", c: "speaker-mae" },
+            { s: "Filho", t: "Poupar de quê?", c: "speaker-filho" },
+            { s: "Pai", t: "De saber que você foi a última coisa que nos restou.", c: "speaker-pai" },
+            { s: "Filho", t: "O que isso quer dizer…?", c: "speaker-filho" },
+            { s: "Mãe", t: "Quer dizer que nós fizemos um acordo.", c: "speaker-mae" },
+            { s: "Filho", t: "Um acordo com quem?", c: "speaker-filho" },
+            { s: "Pai", t: "Com homens que enxergam além da fome.", c: "speaker-pai" },
+            { s: "Filho", t: "Vocês me venderam?", c: "speaker-filho" },
+            { s: "Mãe", t: "Não fale assim… você não é mercadoria.", c: "speaker-mae" },
+            { s: "Pai", t: "Você é um pagamento sagrado.", c: "speaker-pai" },
+            { s: "Filho", t: "Isso não é normal…", c: "speaker-filho" },
+            { s: "Mãe", t: "Normal é morrer devagar.", c: "speaker-mae" },
+            { s: "Pai", t: "Isso aqui… é sobreviver com sentido.", c: "speaker-pai" },
+            { s: "Filho", t: "Eu não quero isso!", c: "speaker-filho" },
+            { s: "Mãe", t: "O penitente nunca quer o peso do perdão.", c: "speaker-mae" },
+            { s: "Filho", t: "Penitente…? Mãe… você tá me assustando.", c: "speaker-filho" },
+            { s: "Pai", t: "Ele precisa sentir medo. Faz parte.", c: "speaker-pai" },
+            { s: "Mãe", t: "A dor purifica.", c: "speaker-mae" },
+
+            // AQUI OS HOMENS APARECEM - Adicionei SFX de Impacto
+            { s: "Homem 1", t: "O tempo acabou.", c: "speaker-homem", action: "spawn_men", sfx: "impacto" },
+            { s: "Filho", t: "Quem são eles?!", c: "speaker-filho" },
+            { s: "Pai", t: "Eles vieram buscar o que prometemos.", c: "speaker-pai" },
+            { s: "Filho", t: "Pai, manda eles embora!", c: "speaker-filho" },
+            { s: "Mãe", t: "Silêncio. Não macule o sacrifício.", c: "speaker-mae" },
+            { s: "Filho", t: "Sacrifício?! Eu sou seu filho!", c: "speaker-filho" },
+            { s: "Pai", t: "E é por isso que funciona.", c: "speaker-pai" },
+            { s: "Filho", t: "Vocês estão loucos!", c: "speaker-filho" },
+            { s: "Mãe", t: "Loucura é pensar que o mundo te devia algo.", c: "speaker-mae" },
+            { s: "Pai", t: "Agora ele nos deve redenção.", c: "speaker-pai" },
+
+            // HOMENS ATACAM - Adicionei SFX de Grito/Ação
+            { s: "Homem 2", t: "Segurem-no.", c: "speaker-homem", action: "attack", sfx: "grito" },
+            { s: "Filho", t: "NÃO! ME SOLTA!", c: "speaker-filho" },
+            { s: "Mãe", t: "Não resista… isso só prolonga a culpa.", c: "speaker-mae" },
+            { s: "Pai", t: "Fecha os olhos, filho. Imagina que dói menos.", c: "speaker-pai" },
+            { s: "Filho", t: "Eu odeio vocês!", c: "speaker-filho" },
+            { s: "Mãe", t: "Ele está gritando… é um bom sinal.", c: "speaker-mae" },
+            { s: "Pai", t: "Significa que ainda há algo a ser queimado.", c: "speaker-pai" },
+
+            // FINAL
+            { s: "Filho", t: "Mãe… pai…", c: "speaker-filho" },
+            { s: "Mãe", t: "Vai, penitente. Leva nossos pecados com você.", c: "speaker-mae" },
+            { s: "Pai", t: "E nos devolve um mundo melhor.", c: "speaker-pai" },
+            { s: "Homem 1", t: "...", c: "speaker-homem", action: "fade" }
+        ];
+
+        // --- CENA THREE.JS ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x000000, 0.15); 
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.set(0, 1.2, 2.5);
+
+        // Controles Manuais
+        let isLocked = false;
+        let euler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const PI_2 = Math.PI / 2;
+
+        const startScreen = document.getElementById('start-screen');
+        
+        // ** INICIA O ÁUDIO AO CLICAR **
+        startScreen.addEventListener('click', () => { 
+            document.body.requestPointerLock();
+            
+            // Tenta tocar a música. Se der erro (arquivo não existe), avisa no console
+            bgm.play().catch(e => console.log("Música de fundo não encontrada (adicione musica_ambiente.mp3)"));
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === document.body) {
+                isLocked = true;
+                startScreen.style.display = 'none';
+                if(currentIndex === -1) proximaFala(); // Inicia o dialogo
+            } else {
+                isLocked = false;
+            }
+        });
+
+        document.body.addEventListener('mousemove', (event) => {
+            if (!isLocked) return;
+            euler.setFromQuaternion(camera.quaternion);
+            euler.y -= event.movementX * 0.002;
+            euler.x -= event.movementY * 0.002;
+            euler.x = Math.max(-PI_2, Math.min(PI_2, euler.x));
+            camera.quaternion.setFromEuler(euler);
+        });
+
+        // Objetos
+        const textureLoader = new THREE.TextureLoader();
+        
+        // Chão e Mesa
+        const tableMat = new THREE.MeshStandardMaterial({ color: 0x2a1a0e });
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        const table = new THREE.Mesh(new THREE.BoxGeometry(3, 0.1, 2), tableMat);
+        table.position.set(0, 0.8, 0);
+        scene.add(table);
+
+        // Pratos (Orelhas de Frango - simbolico)
+        const plateGeo = new THREE.CylinderGeometry(0.2, 0.15, 0.05, 16);
+        const plateMat = new THREE.MeshStandardMaterial({ color: 0xdddddd });
+        const plate1 = new THREE.Mesh(plateGeo, plateMat); plate1.position.set(0, 0.85, 0.7); // Jogador
+        const plate2 = new THREE.Mesh(plateGeo, plateMat); plate2.position.set(-1, 0.85, -0.7); // Mae
+        const plate3 = new THREE.Mesh(plateGeo, plateMat); plate3.position.set(1, 0.85, -0.7); // Pai
+        scene.add(plate1, plate2, plate3);
+
+        // Porta
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.5, 0.1), new THREE.MeshStandardMaterial({ color: 0x050505 }));
+        door.position.set(0, 1.25, -4);
+        scene.add(door);
+
+        // Luz
+        const bulbLight = new THREE.PointLight(0xffaa00, 1, 10);
+        bulbLight.position.set(0, 1.5, 0);
+        scene.add(bulbLight);
+        const bulbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+        bulbMesh.position.copy(bulbLight.position);
+        scene.add(bulbMesh);
+
+        // Personagens
+        function criarPersonagem(url, x, z) {
+            let mat;
+            if(url && url !== 'PLACEHOLDER') {
+                mat = new THREE.MeshBasicMaterial({ map: textureLoader.load(url), transparent: true, side: THREE.DoubleSide });
+            } else {
+                mat = new THREE.MeshBasicMaterial({ color: 0x333333 }); // Cinza escuro se não tiver imagem
+            }
+            const person = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.5), mat);
+            person.position.set(x, 1.3, z);
+            person.lookAt(0, 1.2, 2.5);
+            scene.add(person);
+            return person;
+        }
+
+        // --- IMAGENS (COLOQUE AQUI) ---
+        const mae = criarPersonagem('imagens/mae.png', -1, -1);
+        const pai = criarPersonagem('imagens/pai.png', 1, -1);
+
+        // Homens (Invisíveis no começo)
+// Grupo dos Homens (Agora assustadores)
+        const menGroup = new THREE.Group();
+        
+        // Material do corpo: Preto fosco que absorve luz (como um vazio)
+        const manGeo = new THREE.BoxGeometry(0.5, 1.9, 0.3);
+        const manMat = new THREE.MeshStandardMaterial({ 
+            color: 0x000000, 
+            roughness: 1.0, // Super fosco
+            metalness: 0.0
+        });
+        
+        const man1 = new THREE.Mesh(manGeo, manMat); man1.position.set(-0.6, 0.95, 0);
+        const man2 = new THREE.Mesh(manGeo, manMat); man2.position.set(0.6, 0.95, 0);
+        menGroup.add(man1, man2);
+
+        // Adicionando Olhos Brilhantes
+        const eyeGeo = new THREE.SphereGeometry(0.03, 8, 8);
+        // Material emissivo: brilha no escuro
+        const eyeMat = new THREE.MeshStandardMaterial({
+            color: 0xff0000, // Cor base vermelha
+            emissive: 0xff0000, // Cor do brilho vermelho
+            emissiveIntensity: 8 // Intensidade forte do brilho
+        });
+
+        function adicionarOlhos(xPos) {
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(xPos - 0.1, 1.75, 0.16); // Na "cabeça", um pouco pra frente
+            
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(xPos + 0.1, 1.75, 0.16);
+            
+            menGroup.add(leftEye, rightEye);
+        }
+        adicionarOlhos(-0.6); // Olhos do homem 1
+        adicionarOlhos(0.6);  // Olhos do homem 2
+
+        menGroup.position.set(0, 0, -4); // Na porta
+        menGroup.visible = false; // Começam invisíveis até a fala certa
+        scene.add(menGroup);
+
+
+
+        // --- SISTEMA DE DIÁLOGO ---
+        let currentIndex = -1;
+        const domSpeaker = document.getElementById('speaker-name');
+        const domText = document.getElementById('dialogue-text');
+        const domContainer = document.getElementById('dialogue-container');
+
+        function proximaFala() {
+            if(gameStatus === 'over') return;
+
+            currentIndex++;
+            if (currentIndex < script.length) {
+                const line = script[currentIndex];
+                domContainer.style.display = 'flex';
+                
+                // Atualiza Texto
+                domSpeaker.textContent = line.s;
+                domSpeaker.className = line.c; // Cor do nome
+                domText.textContent = line.t;
+
+                // ** TOCA EFEITOS SONOROS **
+                if (line.sfx) {
+                    tocarSFX(line.sfx);
+                }
+
+                // Executa Ações Especiais
+                if (line.action === 'spawn_men') {
+                    menGroup.visible = true;
+                    screenShake = true;
+                }
+                if (line.action === 'attack') {
+                    gameStatus = 'attacking'; // Começam a vir na sua direção
+                }
+                if (line.action === 'fade') {
+                    document.getElementById('fade-screen').style.opacity = 1;
+                    
+                    // Fade out da música
+                    let fadeAudio = setInterval(() => {
+                        if (bgm.volume > 0.05) bgm.volume -= 0.05;
+                        else { bgm.pause(); clearInterval(fadeAudio); }
+                    }, 200);
+
+                    setTimeout(() => { domContainer.style.display = 'none'; }, 2000);
+                    gameStatus = 'over';
+                }
+
+            } else {
+                // Fim do script
+            }
+        }
+
+        // Inputs para avançar
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'Enter') proximaFala();
+        });
+        window.addEventListener('mousedown', () => {
+            if(isLocked) proximaFala();
+        });
+
+
+        // --- LOOP PRINCIPAL ---
+        let screenShake = false;
+        let gameStatus = 'normal';
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Luz instável
+            if (Math.random() > 0.9) bulbLight.intensity = 0.8 + Math.random() * 0.4;
+
+            // Tremor de câmera (Susto)
+            if (screenShake) {
+                camera.position.x = (Math.random() - 0.5) * 0.05;
+                camera.position.y = 1.2 + (Math.random() - 0.5) * 0.05;
+            }
+
+            // Homens Avançando
+            if (gameStatus === 'attacking') {
+                if(menGroup.position.z < 2) {
+                    menGroup.position.z += 0.05; // Caminham até a mesa
+                }
+                // Efeito de ser puxado (Câmera indo pra trás)
+                camera.position.z += 0.01; 
+                camera.position.y -= 0.005; // Caindo
+                camera.rotation.z += 0.002; // Tombando a cabeça
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
